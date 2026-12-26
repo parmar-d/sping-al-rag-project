@@ -1,0 +1,96 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.chat.messages;
+
+import java.util.HashMap;
+import java.util.Map;
+
+import org.jspecify.annotations.Nullable;
+
+import org.springframework.core.io.Resource;
+import org.springframework.util.StringUtils;
+
+/**
+ * A message of the type 'system' passed as input. The system message gives high level
+ * instructions for the conversation. This role typically provides high-level instructions
+ * for the conversation. For example, you might use a system message to instruct the
+ * generative to behave like a certain character or to provide answers in a specific
+ * format.
+ */
+public class SystemMessage extends AbstractMessage {
+
+	public SystemMessage(@Nullable String textContent) {
+		this(textContent, Map.of());
+	}
+
+	public SystemMessage(Resource resource) {
+		this(MessageUtils.readResource(resource), Map.of());
+	}
+
+	private SystemMessage(@Nullable String textContent, Map<String, Object> metadata) {
+		super(MessageType.SYSTEM, textContent, metadata);
+	}
+
+	@Override
+	public String toString() {
+		return "SystemMessage{" + "textContent='" + getText() + '\'' + ", messageType=" + this.messageType
+				+ ", metadata=" + this.metadata + '}';
+	}
+
+	public SystemMessage copy() {
+		return new SystemMessage(getText(), Map.copyOf(this.metadata));
+	}
+
+	public Builder mutate() {
+		Builder builder = new Builder();
+		String text = getText();
+		if (text != null) {
+			builder.text(text);
+		}
+		builder.metadata(this.metadata);
+		return builder;
+	}
+
+	public static Builder builder() {
+		return new Builder();
+	}
+
+	public static final class Builder {
+
+		private @Nullable String textContent;
+
+		private @Nullable Resource resource;
+
+		private Map<String, Object> metadata = new HashMap<>();
+
+		public Builder text(String textContent) {
+			this.textContent = textContent;
+			return this;
+		}
+
+		public Builder text(Resource resource) {
+			this.resource = resource;
+			return this;
+		}
+
+		public Builder metadata(Map<String, Object> metadata) {
+			this.metadata = metadata;
+			return this;
+		}
+
+		public SystemMessage build() {
+			if (StringUtils.hasText(this.textContent) && this.resource != null) {
+				throw new IllegalArgumentException("textContent and resource cannot be set at the same time");
+			}
+			else if (this.resource != null) {
+				this.textContent = MessageUtils.readResource(this.resource);
+			}
+			return new SystemMessage(this.textContent, this.metadata);
+		}
+
+	}
+
+}

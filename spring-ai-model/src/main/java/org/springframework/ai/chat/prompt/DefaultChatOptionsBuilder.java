@@ -1,0 +1,150 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.chat.prompt;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Implementation of {@link ChatOptions.Builder} to create {@link DefaultChatOptions}.
+ */
+public class DefaultChatOptionsBuilder<B extends DefaultChatOptionsBuilder<B>> implements ChatOptions.Builder<B> {
+
+	protected @Nullable String model;
+
+	protected @Nullable Double frequencyPenalty;
+
+	protected @Nullable Integer maxTokens;
+
+	protected @Nullable Double presencePenalty;
+
+	protected @Nullable List<String> stopSequences;
+
+	protected @Nullable Double temperature;
+
+	protected @Nullable Integer topK;
+
+	protected @Nullable Double topP;
+
+	public DefaultChatOptionsBuilder() {
+	}
+
+	@Override
+	public B clone() {
+		try {
+			B copy = (B) super.clone();
+			copy.stopSequences = this.stopSequences == null ? null : new ArrayList<>(this.stopSequences);
+			return copy;
+		}
+		catch (CloneNotSupportedException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
+	@SuppressWarnings("unchecked")
+	protected B self() {
+		return (B) this;
+	}
+
+	@Override
+	public B model(@Nullable String model) {
+		this.model = model;
+		return self();
+	}
+
+	@Override
+	public B frequencyPenalty(@Nullable Double frequencyPenalty) {
+		this.frequencyPenalty = frequencyPenalty;
+		return self();
+	}
+
+	@Override
+	public B maxTokens(@Nullable Integer maxTokens) {
+		this.maxTokens = maxTokens;
+		return self();
+	}
+
+	@Override
+	public B presencePenalty(@Nullable Double presencePenalty) {
+		this.presencePenalty = presencePenalty;
+		return self();
+	}
+
+	@Override
+	public B stopSequences(@Nullable List<String> stop) {
+		if (stop != null) {
+			this.stopSequences = new ArrayList<>(stop);
+		}
+		else {
+			this.stopSequences = null;
+		}
+		return self();
+	}
+
+	@Override
+	public B temperature(@Nullable Double temperature) {
+		this.temperature = temperature;
+		return self();
+	}
+
+	@Override
+	public B topK(@Nullable Integer topK) {
+		this.topK = topK;
+		return self();
+	}
+
+	@Override
+	public B topP(@Nullable Double topP) {
+		this.topP = topP;
+		return self();
+	}
+
+	@Override
+	public B combineWith(ChatOptions.Builder<?> other) {
+		if (other instanceof DefaultChatOptionsBuilder<?> that) {
+			if (that.model != null) {
+				this.model = that.model;
+			}
+			if (that.frequencyPenalty != null) {
+				this.frequencyPenalty = that.frequencyPenalty;
+			}
+			if (that.maxTokens != null) {
+				this.maxTokens = that.maxTokens;
+			}
+			if (that.presencePenalty != null) {
+				this.presencePenalty = that.presencePenalty;
+			}
+			if (that.stopSequences != null) {
+				if (this.stopSequences == null) {
+					this.stopSequences = new ArrayList<>(that.stopSequences);
+				}
+				else {
+					List<String> merged = new ArrayList<>(this.stopSequences);
+					merged.addAll(that.stopSequences);
+					this.stopSequences = merged;
+				}
+			}
+			if (that.temperature != null) {
+				this.temperature = that.temperature;
+			}
+			if (that.topK != null) {
+				this.topK = that.topK;
+			}
+			if (that.topP != null) {
+				this.topP = that.topP;
+			}
+		}
+		return self();
+	}
+
+	public ChatOptions build() {
+		return new DefaultChatOptions(this.model, this.frequencyPenalty, this.maxTokens, this.presencePenalty,
+				this.stopSequences, this.temperature, this.topK, this.topP);
+	}
+
+}

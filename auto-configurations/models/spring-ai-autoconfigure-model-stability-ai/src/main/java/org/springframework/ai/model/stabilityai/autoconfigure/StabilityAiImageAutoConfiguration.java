@@ -1,0 +1,72 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.model.stabilityai.autoconfigure;
+
+import io.micrometer.observation.ObservationRegistry;
+
+import org.springframework.ai.image.observation.ImageModelObservationConvention;
+import org.springframework.ai.model.SpringAIModelProperties;
+import org.springframework.ai.model.SpringAIModels;
+import org.springframework.ai.stabilityai.StabilityAiImageModel;
+import org.springframework.ai.stabilityai.api.StabilityAiApi;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.util.Assert;
+import org.springframework.util.StringUtils;
+import org.springframework.web.client.RestClient;
+
+/**
+ * {@link AutoConfiguration Auto-configuration} for StabilityAI Image Model.
+ *
+ * @author Mark Pollack
+ * @author Christian Tzolov
+ * @author Ilayaperumal Gopinathan
+ * @author Sebastien Deleuze
+ * @since 0.8.0
+ */
+@AutoConfiguration
+@ConditionalOnClass(StabilityAiApi.class)
+@ConditionalOnProperty(name = SpringAIModelProperties.IMAGE_MODEL, havingValue = SpringAIModels.STABILITY_AI,
+		matchIfMissing = true)
+@EnableConfigurationProperties({ StabilityAiConnectionProperties.class, StabilityAiImageProperties.class })
+public class StabilityAiImageAutoConfiguration {
+
+	@Bean
+	@ConditionalOnMissingBean
+	public StabilityAiApi stabilityAiApi(StabilityAiConnectionProperties commonProperties,
+			StabilityAiImageProperties imageProperties, ObjectProvider<RestClient.Builder> restClientBuilderProvider) {
+
+		String apiKey = StringUtils.hasText(imageProperties.getApiKey()) ? imageProperties.getApiKey()
+				: commonProperties.getApiKey();
+
+		String baseUrl = StringUtils.hasText(imageProperties.getBaseUrl()) ? imageProperties.getBaseUrl()
+				: commonProperties.getBaseUrl();
+
+		Assert.hasText(apiKey, "StabilityAI API key must be set");
+		Assert.hasText(baseUrl, "StabilityAI base URL must be set");
+
+		return new StabilityAiApi(apiKey, imageProperties.toOptions().getModel(), baseUrl,
+				restClientBuilderProvider.getIfAvailable(RestClient::builder));
+	}
+
+	@Bean
+	@ConditionalOnMissingBean
+	public StabilityAiImageModel stabilityAiImageModel(StabilityAiApi stabilityAiApi,
+			StabilityAiImageProperties stabilityAiImageProperties,
+			ObjectProvider<ObservationRegistry> observationRegistry,
+			ObjectProvider<ImageModelObservationConvention> observationConvention) {
+		var imageModel = new StabilityAiImageModel(stabilityAiApi, stabilityAiImageProperties.toOptions(),
+				observationRegistry.getIfUnique(() -> ObservationRegistry.NOOP));
+		observationConvention.ifAvailable(imageModel::setObservationConvention);
+		return imageModel;
+	}
+
+}

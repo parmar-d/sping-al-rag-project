@@ -1,0 +1,154 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.model.bedrock.converse.autoconfigure;
+
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailStreamProcessingMode;
+import software.amazon.awssdk.services.bedrockruntime.model.GuardrailTrace;
+
+import org.springframework.ai.bedrock.converse.BedrockChatOptions;
+import org.springframework.ai.bedrock.converse.BedrockProxyChatModel;
+import org.springframework.ai.bedrock.converse.api.BedrockCacheStrategy;
+import org.springframework.ai.bedrock.converse.api.BedrockCacheTtl;
+import org.springframework.ai.model.tool.autoconfigure.ToolCallingAutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * @author Christian Tzolov
+ * @author Pawel Potaczala
+ * @author Issam El-atif
+ * @author Sebastien Deleuze
+ *
+ * Unit Tests for {@link BedrockConverseProxyChatProperties}.
+ */
+public class BedrockConverseProxyChatPropertiesTests {
+
+	@Test
+	public void chatOptionsTest() {
+
+		new ApplicationContextRunner().withPropertyValues(
+		// @formatter:off
+				"spring.ai.bedrock.converse.chat.model=MODEL_XYZ",
+
+				"spring.ai.bedrock.converse.chat.max-tokens=123",
+				"spring.ai.bedrock.converse.chat.stop-sequences=boza,koza",
+
+				"spring.ai.bedrock.converse.chat.temperature=0.55",
+				"spring.ai.bedrock.converse.chat.top-p=0.56",
+				"spring.ai.bedrock.converse.chat.top-k=100"
+				)
+			// @formatter:on
+			.withConfiguration(AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class,
+					ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				var chatProperties = context.getBean(BedrockConverseProxyChatProperties.class);
+
+				assertThat(chatProperties.getModel()).isEqualTo("MODEL_XYZ");
+				assertThat(chatProperties.getMaxTokens()).isEqualTo(123);
+				assertThat(chatProperties.getStopSequences()).contains("boza", "koza");
+				assertThat(chatProperties.getTemperature()).isEqualTo(0.55);
+				assertThat(chatProperties.getTopP()).isEqualTo(0.56);
+				assertThat(chatProperties.getTopK()).isEqualTo(100);
+
+			});
+	}
+
+	@Test
+	public void chatCompletionDisabled() {
+
+		// It is enabled by default
+		new ApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class,
+					ToolCallingAutoConfiguration.class))
+			.run(context -> assertThat(context.getBeansOfType(BedrockConverseProxyChatProperties.class)).isNotEmpty());
+
+		// Explicitly enable the chat auto-configuration.
+		new ApplicationContextRunner().withPropertyValues("spring.ai.model.chat=bedrock-converse")
+			.withConfiguration(AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class,
+					ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				assertThat(context.getBeansOfType(BedrockConverseProxyChatProperties.class)).isNotEmpty();
+				assertThat(context.getBeansOfType(BedrockProxyChatModel.class)).isNotEmpty();
+			});
+
+		// Explicitly disable the chat auto-configuration.
+		new ApplicationContextRunner().withPropertyValues("spring.ai.model.chat=none")
+			.withConfiguration(AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class,
+					ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				assertThat(context.getBeansOfType(BedrockConverseProxyChatProperties.class)).isEmpty();
+				assertThat(context.getBeansOfType(BedrockProxyChatModel.class)).isEmpty();
+			});
+	}
+
+	@Test
+	public void requestParametersSupportsMixedFlatAndNestedValuesTest() {
+
+		new ApplicationContextRunner()
+			.withPropertyValues("spring.ai.bedrock.converse.chat.request-parameters.output_config.effort=low",
+					"spring.ai.bedrock.converse.chat.request-parameters.anthropic_version=bedrock-2023-05-31")
+			.withConfiguration(AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class,
+					ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				var chatProperties = context.getBean(BedrockConverseProxyChatProperties.class);
+
+				assertThat(chatProperties.getRequestParameters()).containsEntry("anthropic_version",
+						"bedrock-2023-05-31");
+				assertThat(chatProperties.getRequestParameters().get("output_config")).isInstanceOfSatisfying(Map.class,
+						outputConfig -> assertThat(outputConfig).containsEntry("effort", "low"));
+
+				var options = chatProperties.toOptions();
+				assertThat(options.getRequestParameters()).containsKey("output_config");
+			});
+	}
+
+	@Test
+	public void cacheOptionsTest() {
+		new ApplicationContextRunner()
+			.withPropertyValues("spring.ai.bedrock.converse.chat.cache-options.strategy=SYSTEM_ONLY",
+					"spring.ai.bedrock.converse.chat.cache-options.ttl=ONE_HOUR",
+					"spring.ai.bedrock.converse.chat.cache-options.cache-tool-results=true")
+			.withConfiguration(AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class,
+					ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				var chatProperties = context.getBean(BedrockConverseProxyChatProperties.class);
+				assertThat(chatProperties.getCacheOptions().getStrategy()).isEqualTo(BedrockCacheStrategy.SYSTEM_ONLY);
+				assertThat(chatProperties.getCacheOptions().getTtl()).isEqualTo(BedrockCacheTtl.ONE_HOUR);
+				assertThat(chatProperties.getCacheOptions().isCacheToolResults()).isTrue();
+
+				var options = chatProperties.toOptions();
+				assertThat(options.getCacheOptions().getStrategy()).isEqualTo(BedrockCacheStrategy.SYSTEM_ONLY);
+				assertThat(options.getCacheOptions().getTtl()).isEqualTo(BedrockCacheTtl.ONE_HOUR);
+				assertThat(options.getCacheOptions().isCacheToolResults()).isTrue();
+			});
+	}
+
+	@Test
+	public void guardrailOptionsTest() {
+
+		new ApplicationContextRunner()
+			.withPropertyValues("spring.ai.bedrock.converse.chat.guardrail-id=my-guardrail",
+					"spring.ai.bedrock.converse.chat.guardrail-version=DRAFT",
+					"spring.ai.bedrock.converse.chat.guardrail-trace=enabled_full",
+					"spring.ai.bedrock.converse.chat.guardrail-stream-processing-mode=async")
+			.withConfiguration(AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class,
+					ToolCallingAutoConfiguration.class))
+			.run(context -> {
+				BedrockChatOptions options = context.getBean(BedrockConverseProxyChatProperties.class).toOptions();
+
+				assertThat(options.getGuardrailId()).isEqualTo("my-guardrail");
+				assertThat(options.getGuardrailVersion()).isEqualTo("DRAFT");
+				assertThat(options.getGuardrailTrace()).isEqualTo(GuardrailTrace.ENABLED_FULL);
+				assertThat(options.getGuardrailStreamProcessingMode()).isEqualTo(GuardrailStreamProcessingMode.ASYNC);
+			});
+	}
+
+}

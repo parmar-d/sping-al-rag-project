@@ -1,0 +1,65 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.google.genai.common;
+
+/**
+ * Enum representing the level of thinking tokens the model should generate. This controls
+ * the depth of reasoning the model applies during generation.
+ *
+ * <p>
+ * <strong>Model Compatibility:</strong> Not every level is supported by every model, and
+ * not every model supports {@code thinkingLevel} at all. For example, {@code
+ * gemini-3-pro-preview} only supports {@link #LOW} and {@link #HIGH}, while {@code
+ * gemini-2.5-flash} and {@code gemini-2.5-flash-lite} don't support {@code
+ * thinkingLevel} at all on the {@code generateContent} API. Models that don't support
+ * {@code thinkingLevel}, use
+ * {@link org.springframework.ai.google.genai.GoogleGenAiChatOptions#getThinkingBudget()
+ * thinkingBudget} instead.
+ *
+ * <p>
+ * <strong>Important:</strong> {@code thinkingLevel} and {@code thinkingBudget} are
+ * mutually exclusive. You cannot use both in the same request - doing so will result in
+ * an API error.
+ *
+ * @author Dan Dobrin
+ * @since 1.1.0
+ * @see <a href="https://ai.google.dev/gemini-api/docs/thinking">Google GenAI Thinking
+ * documentation</a>
+ */
+public enum GoogleGenAiThinkingLevel {
+
+	/**
+	 * Unspecified thinking level. The model uses its default behavior.
+	 */
+	THINKING_LEVEL_UNSPECIFIED,
+
+	/**
+	 * Matches the "no thinking" setting for most queries. The model may think very
+	 * minimally for complex coding tasks. Minimizes latency for chat or high throughput
+	 * applications.
+	 *
+	 * Note: minimal does not guarantee that thinking is off.
+	 */
+	MINIMAL,
+
+	/**
+	 * Low thinking level. Minimal reasoning tokens are generated. Use for simple queries
+	 * where speed is preferred over deep analysis.
+	 */
+	LOW,
+
+	/**
+	 * Balanced thinking for most tasks.
+	 */
+	MEDIUM,
+
+	/**
+	 * High thinking level. Extensive reasoning tokens are generated. Use for complex
+	 * problems requiring deep analysis and step-by-step reasoning.
+	 */
+	HIGH
+
+}

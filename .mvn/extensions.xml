@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Copyright and licensing information for this source code can be found in
+  the NOTICE and LICENSE files distributed with this project.
+-->
+
+<extensions>
+	<extension>
+		<groupId>fr.jcgay.maven</groupId>
+		<artifactId>maven-profiler</artifactId>
+		<version>3.3</version>
+	</extension>
+	<extension>
+		<groupId>org.apache.maven.extensions</groupId>
+		<artifactId>maven-build-cache-extension</artifactId>
+		<version>1.2.3</version>
+	</extension>
+</extensions>

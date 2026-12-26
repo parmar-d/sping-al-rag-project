@@ -1,0 +1,77 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.mcp.client.webflux.autoconfigure;
+
+import java.util.List;
+
+import io.modelcontextprotocol.client.McpSyncClient;
+import io.modelcontextprotocol.spec.McpSchema.ListToolsResult;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.containers.wait.strategy.Wait;
+
+import org.springframework.ai.mcp.client.common.autoconfigure.McpClientAutoConfiguration;
+import org.springframework.ai.mcp.client.common.autoconfigure.annotations.McpClientAnnotationScannerAutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@Timeout(15)
+public class StreamableHttpHttpClientTransportAutoConfigurationIT {
+
+	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+		.withPropertyValues("spring.ai.mcp.client.initialized=false",
+				"spring.ai.mcp.client.streamable-http.connections.server1.url=" + host)
+		.withConfiguration(AutoConfigurations.of(McpClientAutoConfiguration.class,
+				McpClientAnnotationScannerAutoConfiguration.class,
+				StreamableHttpWebFluxTransportAutoConfiguration.class));
+
+	static String host = "http://localhost:3001";
+
+	@SuppressWarnings("resource")
+	static GenericContainer<?> container = new GenericContainer<>("docker.io/node:lts-alpine3.23")
+		.withCommand("npx -y @modelcontextprotocol/server-everything@2025.12.18 streamableHttp")
+		.withExposedPorts(3001)
+		.waitingFor(Wait.forHttp("/").forStatusCode(404));
+
+	@BeforeAll
+	static void setUp() {
+		container.start();
+		int port = container.getMappedPort(3001);
+		host = "http://" + container.getHost() + ":" + port;
+	}
+
+	@AfterAll
+	static void tearDown() {
+		container.stop();
+	}
+
+	@Test
+	void streamableHttpTest() {
+		this.contextRunner.run(context -> {
+			List<McpSyncClient> mcpClients = (List<McpSyncClient>) context.getBean("mcpSyncClients");
+
+			assertThat(mcpClients).isNotNull();
+			assertThat(mcpClients).hasSize(1);
+
+			McpSyncClient mcpClient = mcpClients.get(0);
+
+			mcpClient.ping();
+
+			ListToolsResult toolsResult = mcpClient.listTools();
+
+			assertThat(toolsResult).isNotNull();
+			assertThat(toolsResult.tools()).isNotEmpty();
+			assertThat(toolsResult.tools()).hasSize(11);
+
+		});
+	}
+
+}

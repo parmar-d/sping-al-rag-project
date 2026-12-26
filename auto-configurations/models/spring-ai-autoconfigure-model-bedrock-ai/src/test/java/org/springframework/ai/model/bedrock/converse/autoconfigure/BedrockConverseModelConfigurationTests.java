@@ -1,0 +1,45 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.model.bedrock.converse.autoconfigure;
+
+import org.junit.jupiter.api.Test;
+
+import org.springframework.ai.bedrock.converse.BedrockProxyChatModel;
+import org.springframework.ai.model.tool.autoconfigure.ToolCallingAutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Unit Tests for {@link BedrockConverseProxyChatAutoConfiguration}'s conditional enabling
+ * of models.
+ *
+ * @author Ilayaperumal Gopinathan
+ * @author Pawel Potaczala
+ * @author Issam El-atif
+ */
+public class BedrockConverseModelConfigurationTests {
+
+	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner().withConfiguration(
+			AutoConfigurations.of(BedrockConverseProxyChatAutoConfiguration.class, ToolCallingAutoConfiguration.class));
+
+	@Test
+	void chatModelActivation() {
+		this.contextRunner.run(context -> assertThat(context.getBeansOfType(BedrockProxyChatModel.class)).isNotEmpty());
+
+		this.contextRunner.withPropertyValues("spring.ai.model.chat=none").run(context -> {
+			assertThat(context.getBeansOfType(BedrockConverseProxyChatProperties.class)).isEmpty();
+			assertThat(context.getBeansOfType(BedrockProxyChatModel.class)).isEmpty();
+		});
+
+		this.contextRunner.withPropertyValues("spring.ai.model.chat=bedrock-converse").run(context -> {
+			assertThat(context.getBeansOfType(BedrockConverseProxyChatProperties.class)).isNotEmpty();
+			assertThat(context.getBeansOfType(BedrockProxyChatModel.class)).isNotEmpty();
+		});
+	}
+
+}

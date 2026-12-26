@@ -1,0 +1,147 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.chat.client.advisor;
+
+import java.util.List;
+import java.util.Locale;
+
+import org.jspecify.annotations.Nullable;
+import reactor.core.publisher.Flux;
+
+import org.springframework.ai.chat.client.ChatClientRequest;
+import org.springframework.ai.chat.client.ChatClientResponse;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisor;
+import org.springframework.ai.chat.client.advisor.api.CallAdvisorChain;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisor;
+import org.springframework.ai.chat.client.advisor.api.StreamAdvisorChain;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.GuardrailRefusal;
+import org.springframework.util.Assert;
+import org.springframework.util.CollectionUtils;
+
+/**
+ * An advisor that blocks the call to the model provider if the user input contains any of
+ * the sensitive words. The advisor does a simple case-insensitive check and can be used
+ * as a starting point to implement a more advanced security barrier. It does <b>not</b>
+ * handle advanced cases like homoglyphs, fullwidth chars or zero-width chars.
+ * <p>
+ * The failure response is marked as a {@link GuardrailRefusal}, so that the rest of the
+ * chain can tell it from an answer of the model.
+ *
+ * @author Christian Tzolov
+ * @author Ilayaperumal Gopinathan
+ * @author Thomas Vitale
+ * @author Dimitar Proynov
+ * @author Minju Kim
+ * @since 1.0.0
+ */
+public class SafeGuardAdvisor implements CallAdvisor, StreamAdvisor {
+
+	private static final int DEFAULT_ORDER = 0;
+
+	private final String failureResponse;
+
+	private final List<String> sensitiveWords;
+
+	private final int order;
+
+	static final String DEFAULT_FAILURE_RESPONSE = "I'm unable to respond to that due to sensitive content. Could we rephrase or discuss something else?";
+
+	public SafeGuardAdvisor(List<String> sensitiveWords) {
+		this(sensitiveWords, DEFAULT_FAILURE_RESPONSE, DEFAULT_ORDER);
+	}
+
+	public SafeGuardAdvisor(List<String> sensitiveWords, String failureResponse, int order) {
+		Assert.notNull(sensitiveWords, "Sensitive words must not be null!");
+		Assert.notNull(failureResponse, "Failure response must not be null!");
+		this.sensitiveWords = sensitiveWords;
+		this.failureResponse = failureResponse;
+		this.order = order;
+	}
+
+	public static Builder builder() {
+		return new Builder();
+	}
+
+	public String getName() {
+		return this.getClass().getSimpleName();
+	}
+
+	@Override
+	public ChatClientResponse adviseCall(ChatClientRequest chatClientRequest, CallAdvisorChain callAdvisorChain) {
+		if (containsSensitiveWord(chatClientRequest)) {
+			return createFailureResponse(chatClientRequest);
+		}
+
+		return callAdvisorChain.nextCall(chatClientRequest);
+	}
+
+	@Override
+	public Flux<ChatClientResponse> adviseStream(ChatClientRequest chatClientRequest,
+			StreamAdvisorChain streamAdvisorChain) {
+		if (containsSensitiveWord(chatClientRequest)) {
+			return Flux.just(createFailureResponse(chatClientRequest));
+		}
+
+		return streamAdvisorChain.nextStream(chatClientRequest);
+	}
+
+	private ChatClientResponse createFailureResponse(ChatClientRequest chatClientRequest) {
+		return ChatClientResponse.builder()
+			.chatResponse(ChatResponse.builder()
+				.generations(List.of(GuardrailRefusal.generation(this.failureResponse)))
+				.build())
+			.context(chatClientRequest.context())
+			.build();
+	}
+
+	private boolean containsSensitiveWord(ChatClientRequest chatClientRequest) {
+		return !CollectionUtils.isEmpty(this.sensitiveWords) && this.sensitiveWords.stream()
+			.anyMatch(w -> chatClientRequest.prompt()
+				.getContents()
+				.toLowerCase(Locale.ROOT)
+				.contains(w.toLowerCase(Locale.ROOT)));
+	}
+
+	@Override
+	public int getOrder() {
+		return this.order;
+	}
+
+	public static final class Builder {
+
+		private @Nullable List<String> sensitiveWords;
+
+		private String failureResponse = DEFAULT_FAILURE_RESPONSE;
+
+		private int order = DEFAULT_ORDER;
+
+		private Builder() {
+		}
+
+		public Builder sensitiveWords(List<String> sensitiveWords) {
+			this.sensitiveWords = sensitiveWords;
+			return this;
+		}
+
+		public Builder failureResponse(String failureResponse) {
+			this.failureResponse = failureResponse;
+			return this;
+		}
+
+		public Builder order(int order) {
+			this.order = order;
+			return this;
+		}
+
+		public SafeGuardAdvisor build() {
+			Assert.state(this.sensitiveWords != null, "Sensitive words must not be null!");
+			return new SafeGuardAdvisor(this.sensitiveWords, this.failureResponse, this.order);
+		}
+
+	}
+
+}

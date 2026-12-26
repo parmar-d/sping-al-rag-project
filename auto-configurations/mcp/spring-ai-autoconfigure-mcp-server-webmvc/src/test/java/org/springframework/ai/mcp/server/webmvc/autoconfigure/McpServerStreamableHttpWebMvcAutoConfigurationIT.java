@@ -1,0 +1,257 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.mcp.server.webmvc.autoconfigure;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import org.springframework.ai.mcp.customizer.McpServerCustomizer;
+import org.springframework.ai.mcp.server.common.autoconfigure.McpServerJsonMapperAutoConfiguration;
+import org.springframework.ai.mcp.server.webmvc.transport.WebMvcStreamableServerTransportProvider;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.web.servlet.function.RouterFunction;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+
+class McpServerStreamableHttpWebMvcAutoConfigurationIT {
+
+	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+		.withPropertyValues("spring.ai.mcp.server.protocol=STREAMABLE")
+		.withConfiguration(AutoConfigurations.of(McpServerStreamableHttpWebMvcAutoConfiguration.class,
+				McpServerJsonMapperAutoConfiguration.class));
+
+	@Test
+	void defaultConfiguration() {
+		this.contextRunner.run(context -> {
+			assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+			assertThat(context).hasSingleBean(RouterFunction.class);
+		});
+	}
+
+	@Test
+	void jsonMapperConfiguration() {
+		this.contextRunner.withBean(JsonMapper.class, JsonMapper::new).run(context -> {
+			assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+			assertThat(context).hasSingleBean(RouterFunction.class);
+		});
+	}
+
+	@Test
+	void serverDisableConfiguration() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.enabled=false").run(context -> {
+			assertThat(context).doesNotHaveBean(WebMvcStreamableServerTransportProvider.class);
+			assertThat(context).doesNotHaveBean(RouterFunction.class);
+		});
+	}
+
+	@Test
+	void serverBaseUrlConfiguration() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.mcp-endpoint=/test")
+			.run(context -> assertThat(context.getBean(WebMvcStreamableServerTransportProvider.class))
+				.extracting("mcpEndpoint")
+				.isEqualTo("/test"));
+	}
+
+	@Test
+	void keepAliveIntervalConfiguration() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.keep-alive-interval=PT30S")
+			.run(context -> {
+				assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+				assertThat(context).hasSingleBean(RouterFunction.class);
+			});
+	}
+
+	@Test
+	void sessionLimitsHaveSafeDefaults() {
+		this.contextRunner.run(context -> assertThat(context.getBean(WebMvcStreamableServerTransportProvider.class))
+			.hasFieldOrPropertyWithValue("maxSessions", 10_000L)
+			.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofMinutes(30)));
+	}
+
+	@Test
+	void sessionLimitsConfiguration() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.mcp.server.streamable-http.max-sessions=50",
+					"spring.ai.mcp.server.streamable-http.session-idle-timeout=PT5M")
+			.run(context -> assertThat(context.getBean(WebMvcStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("maxSessions", 50L)
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofMinutes(5)));
+	}
+
+	@Test
+	void zeroSessionIdleTimeoutDisablesIdleEviction() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.session-idle-timeout=0s")
+			.run(context -> assertThat(context.getBean(WebMvcStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", null));
+	}
+
+	@Test
+	void defaultSessionIdleTimeoutAdaptsToLongKeepAliveInterval() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.keep-alive-interval=PT1H")
+			.run(context -> assertThat(context.getBean(WebMvcStreamableServerTransportProvider.class))
+				.hasFieldOrPropertyWithValue("sessionIdleTimeout", Duration.ofHours(2)));
+	}
+
+	@Test
+	void disallowDeleteConfiguration() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.disallow-delete=true")
+			.run(context -> {
+				assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+				assertThat(context).hasSingleBean(RouterFunction.class);
+			});
+	}
+
+	@Test
+	void disallowDeleteFalseConfiguration() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.streamable-http.disallow-delete=false")
+			.run(context -> {
+				assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+				assertThat(context).hasSingleBean(RouterFunction.class);
+			});
+	}
+
+	@Test
+	void customJsonMapperIsUsed() {
+		JsonMapper customJsonMapper = new JsonMapper();
+		this.contextRunner.withBean("customJsonMapper", JsonMapper.class, () -> customJsonMapper).run(context -> {
+			assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+			assertThat(context).hasSingleBean(RouterFunction.class);
+			// Verify the custom JsonMapper is used
+			assertThat(context.getBean(JsonMapper.class)).isSameAs(customJsonMapper);
+		});
+	}
+
+	@Test
+	void conditionalOnClassPresent() {
+		this.contextRunner.run(context -> {
+			// Verify that the configuration is loaded when required classes are present
+			assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+			assertThat(context).hasSingleBean(RouterFunction.class);
+		});
+	}
+
+	@Test
+	void conditionalOnMissingBeanWorks() {
+		// Test that @ConditionalOnMissingBean works by providing a custom bean
+		this.contextRunner
+			.withBean("customWebFluxProvider", WebMvcStreamableServerTransportProvider.class,
+					() -> WebMvcStreamableServerTransportProvider.builder()
+						.jsonMapper(new JacksonMcpJsonMapper(new JsonMapper()))
+						.mcpEndpoint("/custom")
+						.build())
+			.run(context -> {
+				assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+				// Should use the custom bean, not create a new one
+				WebMvcStreamableServerTransportProvider provider = context
+					.getBean(WebMvcStreamableServerTransportProvider.class);
+				assertThat(provider).extracting("mcpEndpoint").isEqualTo("/custom");
+			});
+	}
+
+	@Test
+	void routerFunctionIsCreatedFromProvider() {
+		this.contextRunner.run(context -> {
+			assertThat(context).hasSingleBean(RouterFunction.class);
+			assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+
+			// Verify that the RouterFunction is created from the provider
+			WebMvcStreamableServerTransportProvider serverTransportProvider = context
+				.getBean(WebMvcStreamableServerTransportProvider.class);
+			RouterFunction<?> routerFunction = context.getBean(RouterFunction.class);
+			assertThat(routerFunction).isNotNull().isEqualTo(serverTransportProvider.getRouterFunction());
+		});
+	}
+
+	@Test
+	void routerFunctionIsCustom() {
+		this.contextRunner
+			.withBean("webMvcStreamableServerRouterFunction", RouterFunction.class, () -> mock(RouterFunction.class))
+			.run(context -> {
+				assertThat(context).hasSingleBean(RouterFunction.class);
+
+				RouterFunction<?> routerFunction = context.getBean(RouterFunction.class);
+				assertThat(mockingDetails(routerFunction).isMock()).isTrue();
+			});
+	}
+
+	@Test
+	void allPropertiesConfiguration() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.mcp.server.streamable-http.mcp-endpoint=/custom-endpoint",
+					"spring.ai.mcp.server.streamable-http.keep-alive-interval=PT45S",
+					"spring.ai.mcp.server.streamable-http.disallow-delete=true")
+			.run(context -> {
+				WebMvcStreamableServerTransportProvider provider = context
+					.getBean(WebMvcStreamableServerTransportProvider.class);
+				assertThat(provider).extracting("mcpEndpoint").isEqualTo("/custom-endpoint");
+				// Verify beans are created successfully with all properties
+				assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+				assertThat(context).hasSingleBean(RouterFunction.class);
+			});
+	}
+
+	@Test
+	void enabledPropertyDefaultsToTrue() {
+		// Test that when enabled property is not set, it defaults to true (matchIfMissing
+		// = true)
+		this.contextRunner.run(context -> {
+			assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+			assertThat(context).hasSingleBean(RouterFunction.class);
+		});
+	}
+
+	@Test
+	void enabledPropertyExplicitlyTrue() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.enabled=true").run(context -> {
+			assertThat(context).hasSingleBean(WebMvcStreamableServerTransportProvider.class);
+			assertThat(context).hasSingleBean(RouterFunction.class);
+		});
+	}
+
+	@Test
+	void multipleCustomizersAreAppliedInOrder() {
+		this.contextRunner.withUserConfiguration(OrderedCustomizersConfiguration.class)
+			.run(context -> assertThat(context.getBean("customizerInvocations", List.class)).containsExactly("first",
+					"second"));
+	}
+
+	@Configuration
+	static class OrderedCustomizersConfiguration {
+
+		@Bean
+		List<String> customizerInvocations() {
+			return new CopyOnWriteArrayList<>();
+		}
+
+		// Declared before "first" so that only @Order can make it run last.
+		@Bean
+		@Order(2)
+		McpServerCustomizer<WebMvcStreamableServerTransportProvider.Builder> secondCustomizer(
+				List<String> customizerInvocations) {
+			return builder -> customizerInvocations.add("second");
+		}
+
+		@Bean
+		@Order(1)
+		McpServerCustomizer<WebMvcStreamableServerTransportProvider.Builder> firstCustomizer(
+				List<String> customizerInvocations) {
+			return builder -> customizerInvocations.add("first");
+		}
+
+	}
+
+}

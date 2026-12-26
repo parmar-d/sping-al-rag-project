@@ -1,0 +1,80 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.vectorstore.observation.autoconfigure;
+
+import io.micrometer.tracing.Tracer;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
+
+import org.springframework.ai.observation.TracingAwareLoggingObservationHandler;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.observation.VectorStoreObservationContext;
+import org.springframework.ai.vectorstore.observation.VectorStoreQueryResponseObservationHandler;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/**
+ * Auto-configuration for Spring AI vector store observations.
+ *
+ * @author Christian Tzolov
+ * @author Thomas Vitale
+ * @author Jonatan Ivanov
+ * @since 1.0.0
+ */
+@AutoConfiguration
+@ConditionalOnClass(VectorStore.class)
+@EnableConfigurationProperties(VectorStoreObservationProperties.class)
+public class VectorStoreObservationAutoConfiguration {
+
+	private static final Log logger = LogFactory.getLog(VectorStoreObservationAutoConfiguration.class);
+
+	private static void logQueryResponseContentWarning() {
+		logger.warn(
+				"You have enabled logging out of the query response content with the risk of exposing sensitive or private information. Please, be careful!");
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnClass(Tracer.class)
+	@ConditionalOnBean(Tracer.class)
+	static class TracerPresentObservationConfiguration {
+
+		@Bean
+		@ConditionalOnMissingBean(value = VectorStoreQueryResponseObservationHandler.class,
+				name = "vectorStoreQueryResponseObservationHandler")
+		@ConditionalOnProperty(prefix = VectorStoreObservationProperties.CONFIG_PREFIX, name = "log-query-response",
+				havingValue = "true")
+		TracingAwareLoggingObservationHandler<VectorStoreObservationContext> vectorStoreQueryResponseObservationHandler(
+				Tracer tracer) {
+			logQueryResponseContentWarning();
+			return new TracingAwareLoggingObservationHandler<>(new VectorStoreQueryResponseObservationHandler(),
+					tracer);
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnMissingClass("io.micrometer.tracing.Tracer")
+	static class TracerNotPresentObservationConfiguration {
+
+		@Bean
+		@ConditionalOnMissingBean
+		@ConditionalOnProperty(prefix = VectorStoreObservationProperties.CONFIG_PREFIX, name = "log-query-response",
+				havingValue = "true")
+		VectorStoreQueryResponseObservationHandler vectorStoreQueryResponseObservationHandler() {
+			logQueryResponseContentWarning();
+			return new VectorStoreQueryResponseObservationHandler();
+		}
+
+	}
+
+}

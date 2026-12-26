@@ -1,0 +1,101 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.mcp.annotation.provider.prompt;
+
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.function.BiFunction;
+import java.util.stream.Stream;
+
+import io.modelcontextprotocol.server.McpAsyncServerExchange;
+import io.modelcontextprotocol.server.McpServerFeatures.AsyncPromptSpecification;
+import io.modelcontextprotocol.spec.McpSchema.GetPromptRequest;
+import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
+import io.modelcontextprotocol.util.Assert;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
+import reactor.core.publisher.Mono;
+
+import org.springframework.ai.mcp.annotation.McpPrompt;
+import org.springframework.ai.mcp.annotation.adapter.PromptAdapter;
+import org.springframework.ai.mcp.annotation.common.McpPredicates;
+import org.springframework.ai.mcp.annotation.common.McpRequiredCapabilities;
+import org.springframework.ai.mcp.annotation.method.prompt.AsyncMcpPromptMethodCallback;
+
+/**
+ * Provider for asynchronous MCP prompt methods.
+ *
+ * This provider creates prompt specifications for methods annotated with
+ * {@link McpPrompt} that return reactive types and work with
+ * {@link McpAsyncServerExchange}.
+ *
+ * @author Christian Tzolov
+ */
+public class AsyncMcpPromptProvider {
+
+	private static final Log logger = LogFactory.getLog(AsyncMcpPromptProvider.class);
+
+	private final List<Object> promptObjects;
+
+	/**
+	 * Create a new AsyncMcpPromptProvider.
+	 * @param promptObjects the objects containing methods annotated with
+	 * {@link McpPrompt}
+	 */
+	public AsyncMcpPromptProvider(List<Object> promptObjects) {
+		Assert.notNull(promptObjects, "promptObjects cannot be null");
+		this.promptObjects = promptObjects;
+	}
+
+	/**
+	 * Get the async prompt specifications.
+	 * @return the list of async prompt specifications
+	 */
+	public List<AsyncPromptSpecification> getPromptSpecifications() {
+
+		List<AsyncPromptSpecification> promptSpecs = this.promptObjects.stream()
+			.map(promptObject -> Stream.of(doGetClassMethods(promptObject))
+				.filter(method -> method.isAnnotationPresent(McpPrompt.class))
+				.filter(McpPredicates.filterNonReactiveReturnTypeMethod())
+				.sorted((m1, m2) -> m1.getName().compareTo(m2.getName()))
+				.map(mcpPromptMethod -> {
+					var promptAnnotation = mcpPromptMethod.getAnnotation(McpPrompt.class);
+					McpRequiredCapabilities.warnIfIgnored(mcpPromptMethod, "McpPrompt",
+							promptAnnotation.requiredCapabilities());
+					var mcpPrompt = PromptAdapter.asPrompt(promptAnnotation, mcpPromptMethod);
+
+					BiFunction<McpAsyncServerExchange, GetPromptRequest, Mono<GetPromptResult>> methodCallback = AsyncMcpPromptMethodCallback
+						.builder()
+						.method(mcpPromptMethod)
+						.bean(promptObject)
+						.prompt(mcpPrompt)
+						.build();
+
+					return new AsyncPromptSpecification(mcpPrompt, methodCallback);
+				})
+				.toList())
+			.flatMap(List::stream)
+			.toList();
+
+		if (promptSpecs.isEmpty()) {
+			if (logger.isWarnEnabled()) {
+				logger.warn("No prompt methods found in the provided prompt objects: " + this.promptObjects);
+			}
+		}
+
+		return promptSpecs;
+	}
+
+	/**
+	 * Returns the methods of the given bean class.
+	 * @param bean the bean instance
+	 * @return the methods of the bean class
+	 */
+	protected Method[] doGetClassMethods(Object bean) {
+		return bean.getClass().getDeclaredMethods();
+	}
+
+}

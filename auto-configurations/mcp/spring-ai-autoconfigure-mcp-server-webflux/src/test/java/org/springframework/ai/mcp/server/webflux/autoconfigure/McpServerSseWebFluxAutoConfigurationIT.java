@@ -1,0 +1,157 @@
+/*
+ * Copyright and licensing information for this source code can be found in
+ * the NOTICE and LICENSE files distributed with this project.
+ */
+
+package org.springframework.ai.mcp.server.webflux.autoconfigure;
+
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+
+import io.modelcontextprotocol.server.McpSyncServer;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
+
+import org.springframework.ai.mcp.customizer.McpServerCustomizer;
+import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.McpServerJsonMapperAutoConfiguration;
+import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerSseProperties;
+import org.springframework.ai.mcp.server.webflux.transport.WebFluxSseServerTransportProvider;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.web.reactive.function.server.RouterFunction;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+
+class McpServerSseWebFluxAutoConfigurationIT {
+
+	private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+		.withConfiguration(AutoConfigurations.of(McpServerSseWebFluxAutoConfiguration.class,
+				McpServerAutoConfiguration.class, McpServerJsonMapperAutoConfiguration.class));
+
+	@Test
+	void defaultConfiguration() {
+		this.contextRunner.run(context -> {
+			assertThat(context).hasSingleBean(WebFluxSseServerTransportProvider.class);
+			assertThat(context).hasSingleBean(RouterFunction.class);
+
+			McpServerSseProperties sseProperties = context.getBean(McpServerSseProperties.class);
+			assertThat(sseProperties.getBaseUrl()).isEqualTo("");
+			assertThat(sseProperties.getSseEndpoint()).isEqualTo("/sse");
+			assertThat(sseProperties.getSseMessageEndpoint()).isEqualTo("/mcp/message");
+			assertThat(sseProperties.getKeepAliveInterval()).isNull();
+
+		});
+	}
+
+	@Test
+	void endpointConfiguration() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.mcp.server.base-url=http://localhost:8080",
+					"spring.ai.mcp.server.sse-endpoint=/events",
+					"spring.ai.mcp.server.sse-message-endpoint=/api/mcp/message")
+			.run(context -> {
+				McpServerSseProperties sseProperties = context.getBean(McpServerSseProperties.class);
+				assertThat(sseProperties.getBaseUrl()).isEqualTo("http://localhost:8080");
+				assertThat(sseProperties.getSseEndpoint()).isEqualTo("/events");
+				assertThat(sseProperties.getSseMessageEndpoint()).isEqualTo("/api/mcp/message");
+
+				// Verify the server is configured with the endpoints
+				McpSyncServer server = context.getBean(McpSyncServer.class);
+				assertThat(server).isNotNull();
+			});
+	}
+
+	@Test
+	void jsonMapperConfiguration() {
+		this.contextRunner.withBean(JsonMapper.class, JsonMapper::new).run(context -> {
+			assertThat(context).hasSingleBean(WebFluxSseServerTransportProvider.class);
+			assertThat(context).hasSingleBean(RouterFunction.class);
+		});
+	}
+
+	@Test
+	void stdioEnabledConfiguration() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.stdio=true")
+			.run(context -> assertThat(context).doesNotHaveBean(WebFluxSseServerTransportProvider.class));
+	}
+
+	@Test
+	void serverDisableConfiguration() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.enabled=false").run(context -> {
+			assertThat(context).doesNotHaveBean(WebFluxSseServerTransportProvider.class);
+			assertThat(context).doesNotHaveBean(RouterFunction.class);
+		});
+	}
+
+	@Test
+	void serverBaseUrlConfiguration() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.server.base-url=/test")
+			.run(context -> assertThat(context.getBean(WebFluxSseServerTransportProvider.class)).extracting("baseUrl")
+				.isEqualTo("/test"));
+	}
+
+	@Test
+	void routerFunctionIsCreatedFromProvider() {
+		this.contextRunner.run(context -> {
+			assertThat(context).hasSingleBean(RouterFunction.class);
+			assertThat(context).hasSingleBean(WebFluxSseServerTransportProvider.class);
+
+			// Verify that the RouterFunction is created from the provider
+			WebFluxSseServerTransportProvider serverTransport = context
+				.getBean(WebFluxSseServerTransportProvider.class);
+			RouterFunction<?> routerFunction = context.getBean(RouterFunction.class);
+			assertThat(routerFunction).isNotNull().isEqualTo(serverTransport.getRouterFunction());
+		});
+	}
+
+	@Test
+	void routerFunctionIsCustom() {
+		this.contextRunner
+			.withBean("webfluxSseServerRouterFunction", RouterFunction.class, () -> mock(RouterFunction.class))
+			.run(context -> {
+				assertThat(context).hasSingleBean(RouterFunction.class);
+
+				RouterFunction<?> routerFunction = context.getBean(RouterFunction.class);
+				assertThat(mockingDetails(routerFunction).isMock()).isTrue();
+			});
+	}
+
+	@Test
+	void multipleCustomizersAreAppliedInOrder() {
+		this.contextRunner.withUserConfiguration(OrderedCustomizersConfiguration.class)
+			.run(context -> assertThat(context.getBean("customizerInvocations", List.class)).containsExactly("first",
+					"second"));
+	}
+
+	@Configuration
+	static class OrderedCustomizersConfiguration {
+
+		@Bean
+		List<String> customizerInvocations() {
+			return new CopyOnWriteArrayList<>();
+		}
+
+		// Declared before "first" so that only @Order can make it run last.
+		@Bean
+		@Order(2)
+		McpServerCustomizer<WebFluxSseServerTransportProvider.Builder> secondCustomizer(
+				List<String> customizerInvocations) {
+			return builder -> customizerInvocations.add("second");
+		}
+
+		@Bean
+		@Order(1)
+		McpServerCustomizer<WebFluxSseServerTransportProvider.Builder> firstCustomizer(
+				List<String> customizerInvocations) {
+			return builder -> customizerInvocations.add("first");
+		}
+
+	}
+
+}
